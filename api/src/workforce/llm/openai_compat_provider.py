@@ -19,8 +19,11 @@ from .types import CompletionRequest, LLMResponse, ProviderError, ToolCall, Usag
 class OpenAICompatibleProvider:
     def __init__(self, name: str, base_url: str, api_key: str | None, external: bool = False, timeout: float = 300.0,
                  http_client: httpx.AsyncClient | None = None, max_tokens_param: str = "max_tokens",
-                 extra_params: dict[str, Any] | None = None):
+                 extra_params: dict[str, Any] | None = None, prompt_cache_key: bool = False):
         self.name = name
+        # OpenAI routes requests with the same prompt_cache_key to the same cache. Off for servers that may not
+        # know the field (vLLM caches shared prefixes by itself with --enable-prefix-caching).
+        self.prompt_cache_key = prompt_cache_key
         # OpenAI's reasoning models take max_completion_tokens; vLLM takes max_tokens.
         self.max_tokens_param = max_tokens_param
         # Extra request fields per provider, e.g. {"reasoning_effort": "none"} for OpenAI tool calls.
@@ -58,6 +61,8 @@ class OpenAICompatibleProvider:
             self.max_tokens_param: req.max_tokens,
             **self.extra_params,
         }
+        if self.prompt_cache_key and req.cache_key:
+            params["prompt_cache_key"] = req.cache_key
         if req.tools:
             params["tools"] = [
                 {"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.input_schema}}
@@ -103,4 +108,5 @@ def from_config(name: str, cfg: dict[str, Any]) -> OpenAICompatibleProvider:
     return OpenAICompatibleProvider(name=name, base_url=base_url, api_key=key, external=bool(cfg.get("external", False)),
                                     timeout=float(cfg.get("timeout_seconds", 300)),
                                     max_tokens_param=str(cfg.get("max_tokens_param", "max_tokens")),
-                                    extra_params=cfg.get("extra_params") or None)
+                                    extra_params=cfg.get("extra_params") or None,
+                                    prompt_cache_key=bool(cfg.get("prompt_cache_key", False)))

@@ -60,6 +60,9 @@ class CompletionRequest:
     tools: list[ToolSpec] = field(default_factory=list)
     max_tokens: int = 16000
     effort: str | None = None  # low|medium|high (providers that do not support it ignore it)
+    # Groups requests that share a start (one agent's instructions and tools) so the provider's prompt cache
+    # finds them. Providers that do not support it ignore it.
+    cache_key: str | None = None
 
 
 class LLMProvider(Protocol):

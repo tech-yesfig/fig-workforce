@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -462,3 +464,53 @@ async def test_agent_returns_misrouted_ticket_and_others_see_team(tmp_path):
     assert notes[0].startswith("Returned by") and "(ENG-01)" in notes[0] and "FIN-02" in notes[1] and t.assignee == "FIN-02"
     assert "return_to_front_desk" in {x.name for x in provider.requests[0].tools}
     assert "EXE-00" in provider.requests[0].system and "[front desk]" in provider.requests[0].system
+
+
+def test_context_trims_old_tool_results_in_steps_that_keep_the_cache():
+    from workforce.runtime.context import compact
+
+    def run(n: int, size: int = 9000) -> list[dict]:
+        t: list[dict] = [{"role": "user", "text": "task"}]
+        for i in range(n):
+            t.append({"role": "assistant", "text": "", "tool_calls": [{"id": f"c{i}", "name": "fetch", "input": {}}]})
+            t.append({"role": "tool_results", "results": [{"tool_call_id": f"c{i}", "content": f"{i}" * size, "is_error": False}]})
+        return t
+
+    assert compact(run(2)) == run(2)  # under the budget: sent as it is
+    sent = [compact(run(n)) for n in range(1, 9)]
+    for n, s in enumerate(sent, start=1):
+        assert s[-1] == run(n)[-1]  # the newest result is always whole
+        assert run(n) != s or n < 3
+    # Once trimmed, an entry looks the same in every later request, so the cached start stays valid.
+    for a, b in zip(sent, sent[1:]):
+        trimmed_a = [e for e in a if e["role"] == "tool_results" and "Trimmed to save tokens" in e["results"][0]["content"]]
+        for e in trimmed_a:
+            assert e in b
+    # The start of the request changes only when the budget overflows, not on every step.
+    changes = sum(1 for a, b in zip(sent, sent[1:]) if b[: len(a)] != a)
+    assert 1 <= changes <= 3
+    biggest = sent[-1]
+    assert sum(len(r["content"]) for e in biggest if e["role"] == "tool_results" for r in e["results"]) < 8 * 9000 / 2
+
+
+async def test_openai_provider_sends_the_agent_cache_key_only_when_enabled():
+    import httpx
+
+    from workforce.llm.openai_compat_provider import OpenAICompatibleProvider
+    from workforce.llm.types import CompletionRequest
+
+    seen: list[dict] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"id": "x", "object": "chat.completion", "created": 0, "model": "m",
+                                         "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
+                                         "usage": {"prompt_tokens": 10, "completion_tokens": 1, "total_tokens": 11,
+                                                   "prompt_tokens_details": {"cached_tokens": 6}}})
+
+    for flag in (True, False):
+        p = OpenAICompatibleProvider("t", "http://model.test/v1", "k", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+                                     prompt_cache_key=flag)
+        r = await p.complete("m", CompletionRequest(system="s", transcript=[{"role": "user", "text": "hi"}], cache_key="yesfig-agent-AG-001"))
+        assert r.usage.cache_read_tokens == 6 and r.usage.input_tokens == 4
+    assert seen[0]["prompt_cache_key"] == "yesfig-agent-AG-001" and "prompt_cache_key" not in seen[1]

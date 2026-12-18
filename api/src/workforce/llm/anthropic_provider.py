@@ -15,6 +15,9 @@ from .types import CompletionRequest, LLMResponse, ProviderError, ToolCall, Usag
 
 class AnthropicProvider:
     external = True
+    # Replayed thinking blocks are only valid while the history before them is unchanged, so the runner does not
+    # shorten old tool results for Claude (see runtime/context.py). Prompt caching still applies.
+    trims_context = False
 
     def __init__(self, name: str = "anthropic", api_key: str | None = None, max_retries: int = 2):
         self.name = name

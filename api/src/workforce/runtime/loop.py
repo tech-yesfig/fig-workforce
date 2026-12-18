@@ -21,6 +21,7 @@ from ..db import AgentState, Approval, ChatMessage, Database, Run, Ticket, Usage
 from ..llm.router import ModelRouter
 from ..llm.types import CompletionRequest, ProviderError, ToolSpec
 from ..registry import AgentSpec, Registry, tier_rank
+from .context import compact
 from .events import EventBus
 from .prompts import build_system
 from .tools import Tool, ToolContext, ToolInputError, fallback_assign, ticket_dict, tools_for
@@ -58,6 +59,12 @@ class AgentRunner:
         self.staff: Any = None  # set by Platform.build
 
     # ------------------------------------------------------------------ helpers
+
+    @staticmethod
+    def _context(provider: Any, transcript: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """What the model sees of the run: old tool results shortened (context.py), unless the provider must
+        receive its history unchanged. The stored transcript always stays complete."""
+        return compact(transcript) if getattr(provider, "trims_context", True) else transcript
 
     async def _set_activity(self, session, agent_id: str, activity: str, detail: str = "", ticket_id: int | None = None) -> None:
         state = await session.get(AgentState, agent_id)
@@ -189,8 +196,9 @@ class AgentRunner:
             try:
                 resp = await route.provider.complete(
                     route.model,
-                    CompletionRequest(system=system, transcript=transcript, tools=tool_specs,
-                                      max_tokens=min(agent.model.max_tokens, route.max_tokens), effort=agent.model.effort),
+                    CompletionRequest(system=system, transcript=self._context(route.provider, transcript), tools=tool_specs,
+                                      max_tokens=min(agent.model.max_tokens, route.max_tokens), effort=agent.model.effort,
+                                      cache_key=f"yesfig-agent-{agent.id}"),
                 )
             except ProviderError as e:
                 async with self.db.sessions() as s:
