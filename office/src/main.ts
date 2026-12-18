@@ -49,6 +49,12 @@ window.addEventListener("wf:open-ticket", (e) => {
   if (views().current !== "office") views().go("office");
   panels.openTicket(Number((e as CustomEvent).detail));
 });
+// "Review approval" inside a report: go to the office and open the approvals tab.
+window.addEventListener("wf:open-approvals", () => {
+  document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close());
+  if (views().current !== "office") views().go("office");
+  window.dispatchEvent(new CustomEvent("workforce:approvals"));
+});
 document.getElementById("fit")!.addEventListener("click", () => resetOfficeCamera());
 
 const editor = new LayoutEditor(document.getElementById("office")!);

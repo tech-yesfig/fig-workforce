@@ -11,7 +11,7 @@ import { accountButton } from "./login";
 import { SetupView } from "./setup";
 import { SignalsView } from "./signals";
 import { views } from "./app";
-import { markdown, sheet } from "./md";
+import { digest, markdown, sheet } from "./md";
 import { applySearch, dot, searchBar } from "./search";
 import { reportSummary, statusPill as rbStatus } from "./blocks";
 
@@ -550,7 +550,7 @@ export class Panels {
         routingNote ? h("p", { class: "why" }, routingNote.text) : null,
       ),
       t.description && t.description !== t.title ? h("section", {}, h("h3", {}, "Request"), h("div", { class: "prose" }, t.description)) : null,
-      t.result ? h("section", {}, h("h3", {}, "Result"), markdown(t.result, "md result")) : null,
+      t.result ? h("section", {}, h("h3", {}, "Result"), digest(t.result, "md result")) : null,
       d?.children.length ? h("section", {}, h("h3", {}, "Split into"), h("ul", { class: "rows" }, ...d.children.map((c) => h("li", {}, this.ticketRow(c))))) : null,
       h(
         "section",

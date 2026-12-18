@@ -175,8 +175,8 @@ export interface Dashboard {
   outputs: { ticket_id: number; title: string; status: string; who: string; agent_id: string; at: string | null; result: string; relation: string | null }[];
   briefing: { id: number; body_md: string; created_at: string | null } | null;
   briefing_running: boolean;
-  briefing_minutes: number;
-  briefing_done_wait?: number;
+  /** When the Reporter writes the team briefing: local times every day in `timezone`, and the next one (UTC). */
+  briefing_schedule: { times: string[]; timezone: string; next_at: string | null };
 }
 
 export interface Department {

@@ -111,9 +111,9 @@ class App {
       nav.append(
         h(
           "button",
-          { class: `view-tab ${v.id === this.current ? "on" : ""}`, "aria-current": v.id === this.current ? "page" : "false", "data-tip": v.tip, onclick: () => this.go(v.id) },
+          { class: `view-tab ${v.id === this.current ? "on" : ""}`, "aria-label": v.label, "aria-current": v.id === this.current ? "page" : "false", "data-tip": v.tip, onclick: () => this.go(v.id) },
           icon(v.icon, 16),
-          h("span", {}, v.label),
+          h("span", { class: "view-label" }, v.label),
           attention(v.id).n ? h("span", { class: "nav-dot", role: "status", "aria-label": attention(v.id).label }) : null,
         ),
       );

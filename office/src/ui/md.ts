@@ -141,6 +141,20 @@ export function markdown(src: string, cls = "md"): HTMLElement {
   return root;
 }
 
+/**
+ * Markdown for a long agent result, digest first: the opening lines show, the rest folds under
+ * "Show the full result" so a person reads the outcome without scrolling through an essay.
+ */
+export function digest(src: string, cls = "md", keep = 2, longer = 480): HTMLElement {
+  const root = markdown(src, cls);
+  const kids = [...root.children];
+  if ((root.textContent ?? "").length <= longer || kids.length <= keep || root.querySelector(":scope > .md-fold, :scope > .rb-summary")) return root;
+  const fold = h("details", { class: "md-fold" }, h("summary", {}, "Show the full result"));
+  fold.append(...kids.slice(keep));
+  root.append(fold);
+  return root;
+}
+
 /** A modal sheet. Returns the dialog; it removes itself when closed. */
 export function sheet(title: string, body: Node, opts: { wide?: boolean; actions?: Node[] } = {}): HTMLDialogElement {
   const d = h("dialog", { class: `sheet${opts.wide ? " wide" : ""}`, "aria-label": title });

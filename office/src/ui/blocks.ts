@@ -1,13 +1,14 @@
 // Visual blocks inside agent reports. The API stores reports as markdown with fenced blocks whose language names
-// the block (```summary, ```kpis, ```decisions, ```findings, ```chart) and whose body is JSON (see
+// the block (```summary, ```kpis, ```decisions, ```findings, ```chart, ```table) and whose body is JSON (see
 // api/src/workforce/reportfmt.py). Each is drawn here so a report reads in seconds: a status line, number tiles,
-// decision cards with actions, a findings list and charts. Everything is built with textContent.
+// decision cards with actions, a findings list, charts and tables with status chips and links. Everything is built
+// with textContent.
 
 import { api } from "../api";
 import { store } from "../store";
 import { attempt, h, toast } from "./dom";
 
-export const BLOCKS = new Set(["summary", "kpis", "decisions", "findings", "chart"]);
+export const BLOCKS = new Set(["summary", "kpis", "decisions", "findings", "chart", "table"]);
 
 // Categorical order, checked for colour-blind separation on the card surface. Slot 2 is below 3:1 contrast,
 // so every chart also has a legend, direct values on hover and a table view.
@@ -16,8 +17,11 @@ const SVG = "http://www.w3.org/2000/svg";
 
 type Level = "good" | "watch" | "bad" | "unknown";
 interface Kpi { label: string; value: string | number; target?: string; status?: Level; note?: string }
-interface Decision { title: string; why?: string; recommended?: string; options?: string[]; priority?: string; ticket_id?: number | null }
+interface Decision { title: string; why?: string; recommended?: string; options?: string[]; priority?: string; ticket_id?: number | null; approval_id?: number | null }
 interface Finding { title: string; priority?: string; confidence?: string; evidence?: string; next_step?: string }
+type Cell = string | number | { text: string; status?: Level };
+interface TableRow { cells: Cell[]; ticket_id?: number; approval_id?: number; agent_id?: string }
+interface Table { title?: string; columns: string[]; rows: TableRow[]; live?: boolean }
 interface Chart { type: "bar" | "line" | "donut"; title?: string; unit?: string; labels: string[]; series: { name: string; values: number[] }[] }
 
 const LEVEL: Record<Level, string> = { good: "Good", watch: "Watch", bad: "Needs action", unknown: "Not measured" };
@@ -37,6 +41,7 @@ export function renderBlock(kind: string, raw: string): HTMLElement | null {
   if (kind === "decisions" && Array.isArray(data)) return decisions(data as Decision[]);
   if (kind === "findings" && Array.isArray(data)) return findings(data as Finding[]);
   if (kind === "chart" && data && typeof data === "object") return chart(data as Chart);
+  if (kind === "table" && data && typeof data === "object" && Array.isArray((data as Table).rows)) return table2(data as Table);
   return null;
 }
 
@@ -89,6 +94,7 @@ const dismissKey = (title: string) => `wf.dismissed.${title.toLowerCase().replac
 
 function decisions(list: Decision[]): HTMLElement {
   const wrap = h("div", { class: "rb-decisions" });
+  const filter = priorityFilter(list, wrap);
   const draw = () => {
     wrap.replaceChildren(
       ...[...list]
@@ -123,9 +129,14 @@ function decisions(list: Decision[]): HTMLElement {
             h(
               "div",
               { class: "actions tight" },
+              d.approval_id
+                ? h("button", { class: "btn primary small", "data-tip": "Open the approval waiting on this decision", onclick: () => openApprovals() }, "Review approval")
+                : null,
               d.ticket_id
                 ? h("button", { class: "btn small", "data-tip": "Open the request this is about", onclick: () => openTicket(d.ticket_id!) }, `Open #${d.ticket_id}`)
-                : filed
+                : d.approval_id
+                  ? null
+                  : filed
                   ? h("button", { class: "btn small", "data-tip": "Open the request filed from this decision", onclick: () => openTicket(Number(filed)) }, `Filed as #${filed}`)
                   : make,
               h("button", { class: "btn ghost small", "data-tip": "Hide it on this browser. Undo is one click.", onclick: () => (localStorage.setItem(key, "dismissed"), draw()) }, "Dismiss"),
@@ -135,16 +146,127 @@ function decisions(list: Decision[]): HTMLElement {
     );
   };
   draw();
-  return wrap;
+  return filter ? h("div", {}, filter, wrap) : wrap;
 }
 
 function openTicket(id: number): void {
   window.dispatchEvent(new CustomEvent("wf:open-ticket", { detail: id }));
 }
 
+function openApprovals(): void {
+  window.dispatchEvent(new CustomEvent("wf:open-approvals"));
+}
+
+/**
+ * Filter chips above a list, one per value present, shown only when the list is long enough to need them.
+ * `onPick` gets the chosen value, or "" when "All" (or the chosen chip again) clears the filter.
+ */
+function filterBar(values: { key: string; label: string; count: number }[], onPick: (key: string) => void): HTMLElement {
+  let current = "";
+  const bar = h("div", { class: "rb-filter", role: "toolbar", "aria-label": "Filter" });
+  const draw = () =>
+    bar.replaceChildren(
+      ...[{ key: "", label: "All", count: values.reduce((a, v) => a + v.count, 0) }, ...values].map((v) =>
+        h(
+          "button",
+          {
+            class: `fchip${current === v.key ? " on" : ""}`,
+            "aria-pressed": String(current === v.key),
+            onclick: () => {
+              current = current === v.key ? "" : v.key;
+              onPick(current);
+              draw();
+            },
+          },
+          v.label,
+          h("span", { class: "fcount num" }, String(v.count)),
+        ),
+      ),
+    );
+  draw();
+  return bar;
+}
+
+const PRIO_LABEL: Record<string, string> = { high: "High", medium: "Medium", low: "Low" };
+
+/** Priority chips over a list of items that carry a pr-<priority> class. */
+function priorityFilter(list: { priority?: string }[], target: HTMLElement): HTMLElement | null {
+  if (list.length < 4) return null;
+  const counts = new Map<string, number>();
+  for (const x of list) counts.set(x.priority ?? "medium", (counts.get(x.priority ?? "medium") ?? 0) + 1);
+  if (counts.size < 2) return null;
+  const values = ["high", "medium", "low"].filter((k) => counts.has(k)).map((k) => ({ key: k, label: PRIO_LABEL[k], count: counts.get(k)! }));
+  return filterBar(values, (key) => {
+    for (const el of target.children) (el as HTMLElement).hidden = !!key && !el.classList.contains(`pr-${key}`);
+  });
+}
+
+const cellText = (c: Cell) => (typeof c === "object" && c ? c.text : String(c ?? ""));
+const cellLevel = (c: Cell): Level | null => (typeof c === "object" && c && c.status ? c.status : null);
+
+/** A table block: status cells become chips, linked rows get an action, long tables get status filters. */
+function table2(t: Table): HTMLElement {
+  const statusCol = t.columns.findIndex((_, i) => t.rows.some((r) => cellLevel(r.cells[i]) !== null));
+  const linked = t.rows.some((r) => r.ticket_id || r.approval_id);
+  const body = h(
+    "tbody",
+    {},
+    ...t.rows.map((r) => {
+      const lv = statusCol >= 0 ? cellLevel(r.cells[statusCol]) : null;
+      return h(
+        "tr",
+        { "data-level": lv ?? "" },
+        ...t.columns.map((_, i) => {
+          const c = r.cells[i] ?? "";
+          const level = cellLevel(c);
+          if (level) return h("td", {}, h("span", { class: `rb-chip lv-${level}` }, cellText(c)));
+          return h("td", { class: typeof c === "number" ? "num" : "" }, typeof c === "number" ? fmt(c) : cellText(c));
+        }),
+        linked
+          ? h(
+              "td",
+              { class: "rb-act" },
+              r.approval_id
+                ? h("button", { class: "btn small", onclick: () => openApprovals() }, "Review")
+                : r.ticket_id
+                  ? h("button", { class: "btn small", "data-tip": `Open request #${r.ticket_id}`, onclick: () => openTicket(r.ticket_id!) }, "Open")
+                  : null,
+            )
+          : null,
+      );
+    }),
+  );
+  let filter: HTMLElement | null = null;
+  if (statusCol >= 0 && t.rows.length >= 6) {
+    const counts = new Map<string, number>();
+    for (const r of t.rows) {
+      const l = cellLevel(r.cells[statusCol]);
+      if (l) counts.set(l, (counts.get(l) ?? 0) + 1);
+    }
+    if (counts.size > 1)
+      filter = filterBar(
+        (["bad", "watch", "good", "unknown"] as Level[]).filter((k) => counts.has(k)).map((k) => ({ key: k, label: LEVEL[k], count: counts.get(k)! })),
+        (key) => {
+          for (const tr of body.children) (tr as HTMLElement).hidden = !!key && (tr as HTMLElement).dataset.level !== key;
+        },
+      );
+  }
+  return h(
+    "section",
+    { class: `rb-table${t.live ? " rb-live" : ""}` },
+    t.title ? h("h4", { class: "rb-table-title" }, t.title, h("span", { class: "count num" }, String(t.rows.length))) : null,
+    filter,
+    h(
+      "div",
+      { class: "md-table" },
+      h("table", {}, h("thead", {}, h("tr", {}, ...t.columns.map((c) => h("th", { scope: "col" }, c)), linked ? h("th", { "aria-label": "Action" }) : null)), body),
+    ),
+  );
+}
+
 function findings(list: Finding[]): HTMLElement {
   const sorted = [...list].sort((a, b) => (PRIO[a.priority ?? "medium"] ?? 1) - (PRIO[b.priority ?? "medium"] ?? 1));
-  return h(
+  const el = h(
     "div",
     { class: "rb-findings", role: "list" },
     ...sorted.map((f) =>
@@ -163,6 +285,8 @@ function findings(list: Finding[]): HTMLElement {
       ),
     ),
   );
+  const filter = priorityFilter(sorted, el);
+  return filter ? h("div", {}, filter, el) : el;
 }
 
 // ---------------------------------------------------------------- charts
@@ -198,8 +322,10 @@ function chart(c: Chart): HTMLElement {
     plot.replaceChildren();
     if (asTable) return plot.append(table(c, series));
     const w = Math.max(260, plot.clientWidth || 520);
-    // Few categories with long names read better as horizontal bars with the full name beside each bar.
-    const longNames = c.labels.length <= 10 && c.labels.reduce((a, l) => a + l.length, 0) / c.labels.length > 8;
+    // A handful of named categories (agents, pages) reads better as horizontal bars with the full name beside each
+    // bar; dates and other ordered labels keep vertical bars so time runs left to right.
+    const ordered = c.labels.every((l) => /^[\d$€£#.:/-]/.test(l.trim()));
+    const longNames = c.labels.length <= 10 && !ordered;
     plot.append(c.type === "donut" ? donut(c, w) : c.type === "line" ? line(c, series, w) : longNames ? hbars(c, series) : bars(c, series, w));
   };
   toggle.addEventListener("click", () => {
@@ -281,8 +407,8 @@ function bars(c: Chart, series: Chart["series"], w: number): SVGSVGElement {
       const top = y(v);
       const hgt = Math.max(v > 0 ? 2 : 0, y(0) - top);
       const bx = x(i) - total / 2 + j * (bw + 2);
-      // Rounded at the data end only: a path with a 2px radius on the top corners.
-      const r = Math.min(2, bw / 2, hgt);
+      // Rounded at the data end only: a path with a 4px radius on the top corners, square at the baseline.
+      const r = Math.min(4, bw / 2, hgt);
       group.append(
         svg("path", {
           d: `M${bx},${y(0)} V${y(0) - hgt + r} Q${bx},${y(0) - hgt} ${bx + r},${y(0) - hgt} H${bx + bw - r} Q${bx + bw},${y(0) - hgt} ${bx + bw},${y(0) - hgt + r} V${y(0)} Z`,

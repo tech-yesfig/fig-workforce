@@ -85,7 +85,7 @@ function onceBox(title: string, value: string, note: string, dismiss: () => void
 
 /** A destructive button that asks once more in place, so a stray click removes nothing. */
 function confirmButton(label: string, sure: string, run: () => void): HTMLElement {
-  const b = h("button", { class: "btn quiet danger", type: "button" }, icon("trash", 16), label);
+  const b = h("button", { class: "btn danger-quiet", type: "button" }, icon("trash", 16), label);
   let armed = false;
   b.addEventListener("click", () => {
     if (armed) return run();

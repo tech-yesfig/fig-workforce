@@ -1,11 +1,11 @@
 // The Reporter's dashboard: live numbers on the team's work, the written briefing, what needs a person,
-// and the latest outputs. Numbers refresh as work moves; the briefing is written at most every few minutes.
+// and the latest outputs. Numbers refresh as work moves; the briefing is written at set times each day.
 
 import { staffApi } from "../api";
 import type { Dashboard } from "../types";
 import { ago, attempt, clear, h, money } from "./dom";
 import { icon } from "./icons";
-import { markdown } from "./md";
+import { digest, markdown } from "./md";
 import { pageHead, views, type PageView } from "./app";
 import { face, statusPill } from "./staff";
 
@@ -31,10 +31,32 @@ function day(iso: string, short = false): string {
   return d.toLocaleDateString(undefined, short ? { day: "numeric" } : { weekday: "short", month: "short", day: "numeric" });
 }
 
-/** How often the Reporter writes, in words. */
-function cadence(d: { briefing_minutes: number; briefing_done_wait?: number }): string {
-  const every = d.briefing_minutes % 60 === 0 ? `${d.briefing_minutes / 60} hour${d.briefing_minutes === 60 ? "" : "s"}` : `${d.briefing_minutes} minutes`;
-  return `The Reporter writes one every ${every} when work moved, and ${d.briefing_done_wait ?? 10} minutes after work is marked done, so everything finished in that window goes into one briefing.`;
+/** "08:00" as "8 AM", "12:00" as "12 noon", "17:30" as "5:30 PM". */
+function clock(t: string): string {
+  const [hh, mm] = t.split(":").map(Number);
+  if (hh === 12 && !mm) return "12 noon";
+  const h12 = hh % 12 || 12;
+  return `${h12}${mm ? `:${String(mm).padStart(2, "0")}` : ""} ${hh < 12 ? "AM" : "PM"}`;
+}
+
+/** The time zone's city, e.g. "America/Los_Angeles" as "Los Angeles". */
+const city = (tz: string) => (tz.split("/").pop() ?? tz).replace(/_/g, " ");
+
+/** When the Reporter writes, in words. */
+function cadence(d: Pick<Dashboard, "briefing_schedule">): string {
+  const s = d.briefing_schedule;
+  if (!s?.times.length) return "No briefing times are set.";
+  const times = s.times.map(clock);
+  const list = times.length > 1 ? `${times.slice(0, -1).join(", ")} and ${times[times.length - 1]}` : times[0];
+  return `The Reporter writes one every day at ${list} ${city(s.timezone)} time.`;
+}
+
+/** The next briefing time on the schedule's own clock, e.g. "Next Fri 8:00 AM Los Angeles". */
+function nextBriefing(d: Pick<Dashboard, "briefing_schedule">): string {
+  const s = d.briefing_schedule;
+  if (!s?.next_at) return "";
+  const when = new Date(s.next_at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: s.timezone });
+  return `Next ${when} ${city(s.timezone)}`;
 }
 
 export class DashboardView implements PageView {
@@ -71,7 +93,7 @@ export class DashboardView implements PageView {
     root.append(
       pageHead(
         "Dashboard",
-        "What the team did, what is stuck, and what needs you. Numbers are live; the Reporter writes the briefing when work moves.",
+        `What the team did, what is stuck, and what needs you. Numbers are live. ${d ? cadence(d) : ""}`.trim(),
         h(
           "button",
           { class: "btn", disabled: !!d?.briefing_running, "data-tip": d ? `${cadence(d)} This writes one now and uses credits.` : "Ask the Reporter for a briefing now", onclick: () => void attempt(() => staffApi.briefNow(), "The Reporter is writing a briefing").then(() => this.load()) },
@@ -104,7 +126,7 @@ export class DashboardView implements PageView {
     root.append(grid);
 
     // briefing
-    const brief = h("section", { class: "card briefing" }, h("div", { class: "card-head" }, face("plum", "REPORTER", 1.4), h("h3", { class: "card-title" }, "Briefing"), h("span", { class: "meta grow" }, d.briefing ? `written ${ago(d.briefing.created_at)}` : "")));
+    const brief = h("section", { class: "card briefing" }, h("div", { class: "card-head" }, face("plum", "REPORTER", 1.4), h("h3", { class: "card-title" }, "Briefing"), h("span", { class: "meta grow" }, d.briefing ? `written ${ago(d.briefing.created_at)}` : ""), h("span", { class: "pill tone-muted", "data-tip": cadence(d) }, icon("clock", 13), nextBriefing(d) || "No schedule")));
     if (d.briefing) brief.append(markdown(d.briefing.body_md, "md in-dash")); // the page already shows the live numbers and charts
     else brief.append(h("p", { class: "hint" }, `No briefing yet. ${cadence(d)} Or ask for one now with the button above.`));
     left.append(brief);
@@ -165,7 +187,7 @@ export class DashboardView implements PageView {
           { class: "output" },
           h("div", { class: "output-head" }, h("button", { class: "linkish", onclick: () => this.openTicket(o.ticket_id) }, `#${o.ticket_id} ${o.title}`), o.status === "review" ? h("span", { class: "pill tone-fig" }, "Ready for review") : null, o.relation ? h("span", { class: "pill tone-muted" }, { copy: "copy", handoff: "hand-off", approve: "approval" }[o.relation] ?? o.relation) : null),
           h("span", { class: "meta" }, `${o.who} · ${ago(o.at)}`),
-          markdown(o.result, "md small clamp-md"),
+          digest(o.result, "md small", 1, 220),
         ),
       );
     right.append(outs);
