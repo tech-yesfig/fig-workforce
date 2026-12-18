@@ -433,3 +433,24 @@ def test_report_fields_become_visual_blocks():
     assert "## Details" in body and "### Raw" in body  # details stay one level below
     old = report_body({"title": "x", "body_markdown": "# Old style\nText"})  # older callers still work
     assert '"text": "Old style"' in old and "## Details" in old
+
+
+def test_report_tables_and_briefing_links():
+    from workforce.reportfmt import briefing_body, report_body
+
+    body = report_body({"title": "t", "summary": "s", "decisions": [{"title": "Approve it?", "priority": "high", "approval_id": 7}],
+                        "tables": [{"title": "Pages", "columns": ["Page", "Score"],
+                                    "rows": [["/home", {"text": "42", "status": "bad"}], {"cells": ["/a", 90], "ticket_id": 3}, "junk"]},
+                                   {"columns": [], "rows": [["x"]]}]})
+    blocks = dict(re.findall(r"```(\w+)\n(.*?)\n```", body, re.S))
+    assert json.loads(blocks["decisions"])[0]["approval_id"] == 7
+    table = json.loads(blocks["table"])
+    assert table["rows"] == [{"cells": ["/home", {"text": "42", "status": "bad"}]}, {"cells": ["/a", 90], "ticket_id": 3}]
+    # The briefing's tables come from the dashboard, with links to act on, and are marked live for the dashboard page.
+    data = {"kpis": {}, "flow": [], "agents": [],
+            "attention": [{"kind": "approval", "approval_id": 5, "title": "Send reply", "who": "Pip"}],
+            "outputs": [{"ticket_id": 9, "title": "Audit", "status": "review", "who": "Sage"}]}
+    brief = briefing_body(data, '{"headline": "Fine", "status": "on_track"}')
+    tables = [json.loads(b) for k, b in re.findall(r"```(\w+)\n(.*?)\n```", brief, re.S) if k == "table"]
+    assert [t["title"] for t in tables] == ["Waiting on a person", "Finished lately"] and all(t["live"] for t in tables)
+    assert tables[0]["rows"][0]["approval_id"] == 5 and tables[1]["rows"][0]["ticket_id"] == 9

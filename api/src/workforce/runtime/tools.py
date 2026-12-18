@@ -489,10 +489,11 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          _obj({"days": {"type": "integer", "minimum": 1, "maximum": 31}}, []), "T0", get_workforce_stats),
     Tool("write_report",
          "Save a finished report to the Reports list. People decide from it at a glance, so put the substance in the "
-         "structured fields, which the office draws as status, number tiles, decision cards, a findings table and charts: "
+         "structured fields, which the office draws as status, number tiles, decision cards, findings, charts and tables: "
          "summary (one or two sentences: what the reader should know or do), kpis (the few numbers that matter, each with "
          "a status), decisions (what a person must decide, with your recommendation), findings (each with priority, "
-         "evidence and next step) and charts (numbers that compare or change over time). Use only numbers you measured. "
+         "evidence and next step), charts (numbers that compare or change over time) and tables (lists a person scans, with "
+         "status chips and links). Use only numbers you measured. No essays: short phrases, never paragraphs. "
          "details_markdown holds supporting detail; it is folded away, so nothing essential may live only there.",
          _obj({"title": {"type": "string", "description": "Short, specific title"},
                "kind": {"type": "string", "enum": ["daily", "weekly", "research", "general"]},
@@ -509,7 +510,15 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
                    "why": {"type": "string"}, "recommended": {"type": "string"},
                    "options": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
                    "priority": {"type": "string", "enum": ["high", "medium", "low"]},
-                   "ticket_id": {"type": "integer"}}, "required": ["title", "priority"]}},
+                   "ticket_id": {"type": "integer", "description": "The request this decision is about, if any"},
+                   "approval_id": {"type": "integer", "description": "The approval waiting on this decision, if any"}},
+                   "required": ["title", "priority"]}},
+               "tables": {"type": "array", "maxItems": 4, "description": "Small tables for lists a person scans: "
+                          "columns plus rows of cells. A cell may be {\"text\": ..., \"status\": good|watch|bad|unknown} "
+                          "to show a status chip. A row may be {\"cells\": [...], \"ticket_id\": n} to link it.",
+                          "items": {"type": "object", "properties": {
+                              "title": {"type": "string"}, "columns": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
+                              "rows": {"type": "array", "maxItems": 40, "items": {"type": ["array", "object"]}}}, "required": ["columns", "rows"]}},
                "findings": {"type": "array", "maxItems": 12, "items": {"type": "object", "properties": {
                    "title": {"type": "string"}, "priority": {"type": "string", "enum": ["high", "medium", "low"]},
                    "confidence": {"type": "string", "description": "confirmed, likely or unverified"},
