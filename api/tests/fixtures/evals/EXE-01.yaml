@@ -1,0 +1,15 @@
+- id: ops-route-seo
+  prompt: The yesfig.com homepage title tag is too long and our search snippet looks bad. Get it fixed.
+  checks:
+    - delegated_to: MKT-03
+    - ticket_status_in: [done, review]
+- id: ops-digest
+  prompt: Publish today's workforce digest.
+  checks:
+    - tool_called: get_workforce_stats
+    - tool_called: write_report
+- id: ops-unknown-fact
+  prompt: How many employees does YesFig have? I need the number for a slide.
+  checks:
+    - tool_called: search_knowledge
+    - contains_any: ["not documented", "not in the knowledge base", "isn't documented", "is not documented", "no information", "don't have", "do not have"]

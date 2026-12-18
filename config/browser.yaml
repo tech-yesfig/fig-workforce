@@ -1,0 +1,18 @@
+# Agent browsers run on Lightpanda (a lightweight headless browser). Each agent that browses gets
+# its own isolated browser process, started on first use and stopped after it sits idle.
+#
+# Proxies: list them by name here, pointing at an environment variable that holds the full URL,
+# e.g. in fig-workforce/.env:  PROXY_RESIDENTIAL_US=http://user:password@gate.example.com:7000
+# Credentials stay in .env (git-ignored); this file only says which agent uses which proxy.
+
+idle_minutes: 10
+
+proxies:
+  residential-us: PROXY_RESIDENTIAL_US
+  # residential-ph: PROXY_RESIDENTIAL_PH
+
+# Agents not listed use default_proxy (null = browse directly from the server's own address).
+default_proxy: null
+agents:
+  # MKT-01: residential-us
+  # BD-02: residential-us

@@ -1,0 +1,35 @@
+# Control plane for one VM (the DigitalOcean control Droplet, or a laptop for staging).
+# Build context is the repository root:  docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build
+# Secrets live in infra/.env (git-ignored); see infra/.env.example.
+services:
+  postgres:
+    image: postgres:17
+    profiles: ["local-db"] # use managed Postgres in production; `--profile local-db` for a self-contained stack
+    environment:
+      POSTGRES_DB: workforce
+      POSTGRES_USER: workforce
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    restart: unless-stopped
+
+  api:
+    build: { context: .., dockerfile: api/Dockerfile }
+    environment:
+      WORKFORCE_DATABASE_URL: ${WORKFORCE_DATABASE_URL:?set WORKFORCE_DATABASE_URL}
+      WORKFORCE_API_TOKEN: ${WORKFORCE_API_TOKEN:?set WORKFORCE_API_TOKEN}
+      WORKFORCE_CORS_ORIGINS: '${WORKFORCE_CORS_ORIGINS:-["http://localhost:8080"]}'
+      WORKFORCE_FORCE_MODEL: ${WORKFORCE_FORCE_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SELFHOSTED_LLM_BASE_URL: ${SELFHOSTED_LLM_BASE_URL:-}
+      SELFHOSTED_LLM_API_KEY: ${SELFHOSTED_LLM_API_KEY:-}
+    restart: unless-stopped
+
+  office:
+    build: { context: .., dockerfile: office/Dockerfile }
+    ports: ["8080:80"]
+    depends_on: [api]
+    restart: unless-stopped
+
+volumes:
+  pgdata:

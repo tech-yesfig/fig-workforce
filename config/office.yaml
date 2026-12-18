@@ -1,0 +1,10 @@
+# Rooms in the virtual office. Permanent staff (Officer, Reporter) sit in Leadership; everyone you hire
+# sits on the Team floor. Agents themselves are hired in the office and stored in the database.
+company_name: YesFig
+
+# Receives every issue and request without an assignee, and decides who handles it.
+dispatcher: OFFICER
+
+departments:
+  - { id: leadership, label: Leadership, color: "#c9a227" }
+  - { id: team,       label: Team,       color: "#3f8f6b" }

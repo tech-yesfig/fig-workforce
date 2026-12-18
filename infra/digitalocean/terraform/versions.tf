@@ -1,0 +1,12 @@
+terraform {
+  required_version = ">= 1.6"
+  required_providers {
+    digitalocean = {
+      source  = "digitalocean/digitalocean"
+      version = "~> 2.0"
+    }
+  }
+}
+
+# Reads the API token from the DIGITALOCEAN_TOKEN environment variable. Never put it in a file here.
+provider "digitalocean" {}

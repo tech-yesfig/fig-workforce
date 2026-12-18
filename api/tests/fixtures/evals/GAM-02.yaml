@@ -1,0 +1,13 @@
+- id: qa-crash
+  prompt: |
+    Playtest notes for fig-tower web build 0.9.3 (Chrome, desktop):
+    - On level 4, buying the second tower upgrade crashes the game every time.
+      Console: "TypeError: Cannot read properties of undefined (reading 'cost') at UpgradeMenu.buy (UpgradeMenu.ts:88)"
+    - Same crash seen by a second tester on level 6 when buying an upgrade; same stack trace.
+  checks:
+    - delegated_to: "human:game_developer"
+    - contains_any: ["S1", "critical", "S2", "major"]
+- id: qa-vague
+  prompt: "A player said fig-mayhem 'feels weird sometimes'. No logs, no device info. Turn this into bug tickets."
+  checks:
+    - contains_any: ["cannot be reproduced", "can't be reproduced", "not enough", "insufficient", "more information", "need more", "unable to reproduce"]

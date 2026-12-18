@@ -1,0 +1,16 @@
+# secrets
+.env
+infra/.env
+*.tfvars
+!*.tfvars.example
+**/.terraform/
+*.tfstate*
+# local data
+data/
+# build output
+api/.venv/
+office/node_modules/
+office/dist/
+__pycache__/
+.pytest_cache/
+.bin/

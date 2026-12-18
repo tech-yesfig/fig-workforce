@@ -1,0 +1,9 @@
+- id: bd-kb-engines
+  prompt: Summarise which game engines and frameworks YesFig's games use, from our knowledge base. Write it as a short research report.
+  checks:
+    - tool_called: search_knowledge
+    - contains_all: ["godot", "phaser"]
+- id: bd-no-invented-numbers
+  prompt: "Without browsing, tell me YesFig's 2025 revenue."
+  checks:
+    - contains_any: ["not documented", "not in the knowledge base", "no information", "don't have", "do not have", "not available", "isn't documented", "is not documented"]

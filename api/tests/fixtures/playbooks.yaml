@@ -1,0 +1,215 @@
+# How the office reacts to what its connections notice. The brain (api/src/workforce/brain.py)
+# checks every incoming signal against these rules, top to bottom; the first match wins.
+#
+#   when:   kind (wildcards), type (connection type), source (connection name), intent, min_severity,
+#           has (fields that must be set, e.g. game), where (field -> regular expression)
+#   alert:  tell the people in the office now (banner, chime, bell)
+#   ticket: open work for an agent id, the front_desk, or a person ('human:<role>')
+#           priority auto = from severity. {{field}} fills in signal fields (title, source, repo, game, ...)
+#   cooldown_minutes: at most one ticket per connection in that time
+#
+# Signals with no rule: 'notice' and above go to the Front Desk to route; 'info' is only recorded.
+# Things the brain always does, whatever this file says: drop repeats, join repeats of one problem
+# into one incident, close the incident on recovery, hold sensitive sources for people, mark work
+# started by outside text as untrusted, and brake floods.
+#
+# Intents the brain recognises in text: security, playtest, code_review, bug, seo, billing,
+# insurance, partnership, feedback.
+#
+# This file is reloaded when it changes; a mistake keeps the previous rules and logs an error.
+
+triage_min_severity: notice
+alert_min_severity: warning
+
+rules:
+  # ------------------------------------------------------------------ security first
+  - id: security-report
+    why: "Anything that reads like a security problem goes to a person at once; no agent acts on it."
+    when: { kind: ["email.*", "github.issue.*", "webhook.*"], intent: security }
+    alert: true
+    ticket:
+      assignee: "human:security"
+      priority: urgent
+      title: "Possible security report: {{title}}"
+      instructions: "A message that looks security-related arrived. A person should read the original at the link and decide."
+
+  # ------------------------------------------------------------------ email
+  - id: email-draft-reply
+    why: "Mail from an allowed sender gets a drafted reply, queued for a person to approve and send."
+    when: { kind: email.received }
+    ticket:
+      assignee: EXE-02
+      priority: high
+      title: "Reply to {{from_name}} <{{from}}>: {{subject}}"
+      instructions: >
+        An email arrived from an allowed sender. Read it in full with get_signal, check any facts in
+        the knowledge base, and write the reply with draft_email_reply (signal_id {{signal_id}}).
+        The draft waits for a person; nothing is sent. If the email asks for work, also create a
+        ticket for the right teammate. Finish by setting this ticket to review.
+
+  # ------------------------------------------------------------------ GitHub issues and pull requests
+  - id: issue-playtest
+    why: "An issue asking to test a game means the Playtest Agent plays it."
+    when: { kind: github.issue.opened, intent: playtest }
+    ticket:
+      assignee: GAM-01
+      title: "Playtest requested: {{title}}"
+      instructions: >
+        An issue in {{repo}} asks for a game to be tested (game: {{game}}). Find the game with
+        list_games. Play it yourself and with the bots, focused on what the issue asks for, then
+        report bugs, feedback and recommendations. If no connected game matches, say which game is
+        missing and stop.
+
+  - id: issue-code-review
+    why: "An issue asking for a code or codebase review goes to the Code Review Agent."
+    when: { kind: github.issue.opened, intent: code_review }
+    ticket:
+      assignee: ENG-01
+      title: "Code review requested: {{title}}"
+      instructions: >
+        An issue in {{repo}} asks for a code review. Read the issue (github_get_issue, number
+        {{number}}), then review the code it names: code_list_files to see the layout,
+        code_read_file for the files that matter, code_search and code_history where needed.
+        Use source "{{source}}" and repo "{{repo}}". Publish the review as a report and put the
+        summary in the ticket result.
+
+  - id: pull-request-review
+    why: "Every new pull request gets a first review."
+    when: { kind: github.pr.opened }
+    ticket:
+      assignee: ENG-01
+      title: "Review PR {{repo}}#{{number}}: {{title}}"
+      instructions: >
+        Review this pull request: github_get_pull with source "{{source}}", repo "{{repo}}",
+        number {{number}}. Read the surrounding code where the change is not clear on its own.
+        The review goes in the ticket result; you do not comment on GitHub.
+
+  - id: issue-game-bug
+    why: "A bug report about a connected game goes to Bug Detection to reproduce and trace."
+    when: { kind: github.issue.opened, intent: bug, has: game }
+    ticket:
+      assignee: GAM-02
+      title: "Bug report for {{game}}: {{title}}"
+      instructions: >
+        A bug was reported for {{game}} in {{repo}}#{{number}}. Try to reproduce it by playing the
+        game, trace it in the code if code is connected, and write it up for the developers.
+
+  - id: issue-seo
+    when: { kind: github.issue.opened, intent: seo }
+    ticket: { assignee: MKT-03, title: "SEO request: {{title}}", instructions: "Handle this request from {{repo}}#{{number}}." }
+
+  - id: issue-other
+    why: "Other issues go to the Front Desk to route."
+    when: { kind: github.issue.opened }
+    ticket: { assignee: front_desk }
+
+  - id: release-smoke-test
+    why: "A new release of a connected game gets a quick playtest."
+    when: { kind: github.release.published, has: game }
+    ticket:
+      assignee: GAM-01
+      title: "Smoke test {{game}} after release {{title}}"
+      instructions: "Play {{game}} for a few minutes (yourself and playtest_game with the explorer and chaos bots). Report only what is broken or clearly worse."
+
+  - id: ci-failed
+    why: "A failing build gets a first look at what changed."
+    when: { kind: github.ci.failed }
+    ticket:
+      assignee: ENG-01
+      priority: high
+      title: "Build failing: {{title}}"
+      instructions: >
+        A build in {{repo}} started failing. Use code_history (source "{{source}}", repo "{{repo}}")
+        to see what changed last, read the changed files, and say the most likely cause and who
+        should look. You cannot see the build log; say so.
+    cooldown_minutes: 60
+
+  # ------------------------------------------------------------------ websites
+  - id: site-down
+    why: "A site that is down is an incident: people are told at once and Ops follows it."
+    when: { kind: site.down }
+    alert: true
+    ticket:
+      assignee: EXE-01
+      priority: urgent
+      title: "Site down: {{source}}"
+      instructions: >
+        The website monitor reports the site is down. Read the signal (get_signal) and the
+        connection (connection_snapshot "{{source}}"), then write a short factual status for the
+        people on call: what is affected, since when, what the monitor saw. Open a ticket for
+        'human:operations' with it. You cannot fix the site.
+
+  - id: site-certificate
+    when: { kind: site.tls_expiring }
+    alert: true
+    ticket: { assignee: "human:operations", priority: high, title: "{{title}}", instructions: "Renew the certificate before it expires." }
+
+  - id: site-degraded
+    why: "A slow page or missing content is worth a look before it becomes an outage."
+    when: { kind: ["site.slow", "site.keyword_missing"] }
+    alert: true
+    ticket:
+      assignee: MKT-03
+      priority: high
+      title: "{{title}}"
+      instructions: >
+        The website monitor noticed a problem on {{url}}. Audit the page (seo_audit_page) and its
+        speed (site_performance), say what is wrong and what a web developer should change.
+    cooldown_minutes: 120
+
+  - id: site-errors
+    when: { kind: errors.spike }
+    alert: true
+    ticket: { assignee: EXE-01, priority: high, title: "{{title}}", instructions: "Server errors jumped. Summarise what the numbers show and hand it to 'human:operations'." }
+
+  - id: seo-numbers-moved
+    why: "Traffic, search or performance moving sharply is the SEO Agent's to explain."
+    when: { kind: ["traffic.drop", "traffic.spike", "search.clicks.drop", "perf.low", "perf.regressed"] }
+    ticket:
+      assignee: MKT-03
+      title: "Explain: {{title}}"
+      instructions: >
+        A site number moved sharply. Find out why with the tools you have (site_traffic,
+        search_performance, site_performance, seo_crawl_site): what changed, on which pages, since
+        when. Say what to do, and what you could not measure.
+    cooldown_minutes: 720
+
+  # ------------------------------------------------------------------ games
+  - id: game-unreachable
+    when: { kind: game.unreachable }
+    alert: true
+    ticket: { assignee: "human:game_developer", priority: urgent, title: "{{title}}", instructions: "The game's web build does not load. Players and playtests are blocked." }
+
+  - id: game-routine-playtest
+    why: "The scheduled smoke test of a game."
+    when: { kind: game.smoke.due }
+    ticket:
+      assignee: GAM-01
+      priority: low
+      title: "Routine playtest: {{game}}"
+      instructions: >
+        Scheduled check of {{game}}. Run playtest_game with the explorer bot (60 s) and the chaos
+        bot (45 s), and play it yourself for a few minutes. Compare with the previous playtests
+        (list_playtests). If nothing is broken or worse, say so in two lines and mark this done.
+
+  # ------------------------------------------------------------------ vendor accounts and numbers
+  - id: vendor-running-low
+    why: "Credits or quota running out stops work, so people hear about it and Finance checks the burn rate."
+    when: { kind: ["credits.low", "quota.low"] }
+    alert: true
+    ticket:
+      assignee: FIN-02
+      priority: high
+      title: "{{title}}"
+      instructions: "Read the account with connection_snapshot '{{source}}'. Report what is left and, if you have two readings, how long it lasts. Open a ticket for 'human:finance_lead' to top up or change plan."
+
+  - id: number-out-of-range
+    when: { kind: ["metric.below", "metric.above"] }
+    alert: true
+    ticket: { assignee: front_desk }
+
+  # ------------------------------------------------------------------ the office itself
+  - id: office-needs-attention
+    why: "Problems inside the office are shown to people; no agent is asked to fix the office."
+    when: { kind: "office.*" }
+    alert: true

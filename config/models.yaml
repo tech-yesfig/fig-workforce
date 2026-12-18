@@ -1,0 +1,60 @@
+# Model routing. Agents name an alias (agents/*.yaml -> model.primary); this file maps it to a
+# provider and model. Moving an agent from Claude to YesFig's own model on DigitalOcean is a
+# one-line change: point the agent (or `default_model`) at a self-hosted alias.
+#
+# Prices are USD per 1M tokens and feed the cost ledger and budgets.
+# Claude Haiku 5.5 prices checked 2026-12-12 on platform.claude.com/docs/en/about-claude/pricing.
+
+default_model: haiku
+
+providers:
+  anthropic:
+    kind: anthropic          # official Anthropic SDK; key from ANTHROPIC_API_KEY
+    external: true           # data leaves YesFig infrastructure
+  do-gpu:
+    kind: openai_compatible  # vLLM on a DigitalOcean GPU Droplet (infra/digitalocean)
+    base_url: ${SELFHOSTED_LLM_BASE_URL}   # e.g. http://10.124.0.5:8000/v1 (private VPC address)
+    api_key_env: SELFHOSTED_LLM_API_KEY
+    external: false
+    timeout_seconds: 300
+  openai:
+    kind: openai_compatible  # OpenAI API (interim only, like Claude); key from OPENAI_API_KEY
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    external: true           # data leaves YesFig infrastructure
+    timeout_seconds: 120
+    max_tokens_param: max_completion_tokens
+    extra_params:
+      reasoning_effort: none # Chat Completions allows function calling on gpt-6-luna only with this
+  demo:
+    kind: scripted           # offline demo / tests: no model is called
+    delay_seconds: 2         # slow demo runs down so the office animation is visible
+    external: false
+
+models:
+  haiku:
+    provider: anthropic
+    model: claude-haiku-5-5
+    max_tokens: 16000
+    price: { input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125 }
+
+  # Cheapest current OpenAI model; same list price as Haiku 5.5.
+  # Prices checked 2026-12-14 on developers.openai.com/api/docs/pricing (Standard tier).
+  luna:
+    provider: openai
+    model: gpt-6-luna
+    max_tokens: 16000
+    price: { input: 0.10, output: 0.50, cache_read: 0.01 }
+
+  # Self-hosted candidates. The model id must match vLLM's --served-model-name.
+  # Price 0 = no per-token charge; the GPU Droplet's hourly cost is tracked separately.
+  qwen-selfhosted:
+    provider: do-gpu
+    model: workforce-default
+    max_tokens: 8000
+    price: { input: 0, output: 0 }
+
+  demo:
+    provider: demo
+    model: demo
+    price: { input: 0, output: 0 }

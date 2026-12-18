@@ -1,0 +1,38 @@
+#cloud-config
+# GPU inference node. Expects DigitalOcean's AI/ML-ready GPU image (drivers + Docker preinstalled).
+write_files:
+  - path: /etc/vllm/env
+    permissions: "0644"
+    content: |
+      VLLM_IMAGE=${vllm_image}
+      GPU_VENDOR=${gpu_vendor}
+      MODEL=${model}
+      SERVED_NAME=${served_model_name}
+      TOOL_PARSER=${tool_call_parser}
+      REASONING_PARSER=${reasoning_parser}
+      MAX_MODEL_LEN=${max_model_len}
+      EXTRA_ARGS="${extra_args}"
+  - path: /usr/local/bin/run-vllm.sh
+    permissions: "0755"
+    content: |
+      ${indent(6, run_script)}
+  - path: /etc/systemd/system/vllm.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=vLLM OpenAI-compatible server (YesFig workforce model)
+      After=docker.service network-online.target
+      Requires=docker.service
+      [Service]
+      ExecStart=/usr/local/bin/run-vllm.sh
+      ExecStop=/usr/bin/docker stop vllm
+      Restart=always
+      RestartSec=15
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [sh, -c, "command -v docker >/dev/null || { echo 'Docker missing: use the AI/ML-ready GPU image' > /var/log/vllm-setup-error; exit 1; }"]
+  - [sh, -c, "test -s /etc/vllm/key.env || (umask 077; echo VLLM_API_KEY=$(openssl rand -hex 32) > /etc/vllm/key.env)"]
+  - [mkdir, -p, /mnt/models]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, vllm]

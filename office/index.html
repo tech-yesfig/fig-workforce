@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#fffcf6" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="YesFig Office" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/pixelify-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <title>YesFig Office</title>
+  </head>
+  <body>
+    <header id="topbar"></header>
+    <main>
+      <section id="office" aria-label="Virtual office">
+        <div id="office-canvas"></div>
+        <p class="office-hint">Drag to look around · scroll to zoom · click someone to open them</p>
+        <div class="office-tools">
+          <button id="sound" type="button" aria-pressed="true">Sound on</button>
+          <button id="edit-layout" type="button">Edit layout</button>
+          <button id="fit" type="button">Fit office</button>
+        </div>
+      </section>
+      <aside id="panel"></aside>
+    </main>
+    <section id="view" hidden aria-live="polite"></section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+**/.venv
+**/node_modules
+**/dist
+data
+infra/.env
+**/*.tfstate*
+**/.terraform
+research_notes
+reports

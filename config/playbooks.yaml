@@ -1,0 +1,76 @@
+# How the office reacts to what its plugins notice. The brain (api/src/workforce/brain.py) checks every
+# incoming signal in this order:
+#
+#   1. These rules, top to bottom. A rule that gives work to a person ('human:<role>') wins outright.
+#   2. Agents' own triggers, set by training (Staff -> agent -> Train). A match assigns straight to that agent.
+#   3. Otherwise 'notice' and above go to the Officer, who reads the roster and assigns; 'info' is only recorded.
+#
+# Rules here never name an agent: agents come and go. Route to people, or to the front_desk (the Officer).
+#
+#   when:   kind (wildcards), type (plugin type), source (plugin name), intent, min_severity,
+#           has (fields that must be set, e.g. game), where (field -> regular expression)
+#   alert:  tell the people in the office now (banner, chime, bell)
+#   ticket: open work for the front_desk or a person ('human:<role>')
+#           priority auto = from severity. {{field}} fills in signal fields (title, source, repo, game, ...)
+#   cooldown_minutes: at most one ticket per plugin in that time
+#
+# Things the brain always does, whatever this file says: drop repeats, join repeats of one problem into
+# one incident, close the incident on recovery, hold sensitive sources for people, mark work started by
+# outside text as untrusted, and brake floods.
+#
+# Intents the brain recognises in text: security, playtest, code_review, bug, seo, billing,
+# insurance, partnership, feedback.
+#
+# This file is reloaded when it changes; a mistake keeps the previous rules and logs an error.
+
+triage_min_severity: notice
+alert_min_severity: warning
+
+rules:
+  - id: security-report
+    why: "Anything that reads like a security problem goes to a person at once; no agent acts on it."
+    when: { kind: ["email.*", "github.issue.*", "webhook.*"], intent: security }
+    alert: true
+    ticket:
+      assignee: "human:security"
+      priority: urgent
+      title: "Possible security report: {{title}}"
+      instructions: "A message that looks security-related arrived. A person should read the original at the link and decide."
+
+  - id: site-down
+    why: "A site that is down is an incident: people are told at once and the Officer finds who follows it."
+    when: { kind: site.down }
+    alert: true
+    ticket:
+      assignee: front_desk
+      priority: urgent
+      title: "Site down: {{source}}"
+      instructions: >
+        The website monitor reports the site is down. Give it to the agent best placed to write a short
+        factual status (what is affected, since when, what the monitor saw), or to 'human:operations'.
+
+  - id: site-certificate
+    when: { kind: site.tls_expiring }
+    alert: true
+    ticket: { assignee: "human:operations", priority: high, title: "{{title}}", instructions: "Renew the certificate before it expires." }
+
+  - id: game-unreachable
+    when: { kind: game.unreachable }
+    alert: true
+    ticket: { assignee: "human:game_developer", priority: urgent, title: "{{title}}", instructions: "The game's web build does not load. Players and playtests are blocked." }
+
+  - id: vendor-running-low
+    why: "Credits or quota running out stops work, so people hear about it at once."
+    when: { kind: ["credits.low", "quota.low"] }
+    alert: true
+    ticket: { assignee: front_desk, priority: high }
+
+  - id: number-out-of-range
+    when: { kind: ["metric.below", "metric.above", "errors.spike"] }
+    alert: true
+    ticket: { assignee: front_desk }
+
+  - id: office-needs-attention
+    why: "Problems inside the office are shown to people; no agent is asked to fix the office."
+    when: { kind: "office.*" }
+    alert: true

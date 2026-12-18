@@ -1,0 +1,13 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+region               = "atl1"
+ssh_key_fingerprints = ["aa:bb:cc:..."]
+admin_cidrs          = ["203.0.113.10/32"]
+
+gpu_vendor = "amd"
+gpu_size   = "gpu-mi300x1-192gb"
+gpu_image  = "REPLACE-with-AI/ML-ready-GPU-image-slug" # doctl compute image list --public | grep -i gpu
+
+# NVIDIA alternative:
+# gpu_vendor = "nvidia"
+# gpu_size   = "gpu-h100x1-80gb"
+# region     = "nyc2"

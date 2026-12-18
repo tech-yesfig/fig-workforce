@@ -1,0 +1,15 @@
+# Departments become rooms in the virtual office. Add a department here and agents in it get
+# a room automatically; the office lays rooms and desks out from agent counts.
+company_name: YesFig
+
+# Agent that receives every request filed without an assignee and routes it ("Report an issue").
+dispatcher: EXE-00
+
+departments:
+  - { id: executive,   label: Executive,            color: "#c9a227" }
+  - { id: gaming,      label: Gaming Lab,           color: "#7b5ea7" }
+  - { id: marketing,   label: Marketing,            color: "#d9645a" }
+  - { id: insurance,   label: Insurance Services,   color: "#3f8f6b" }
+  - { id: engineering, label: Engineering,          color: "#3b7dd8" }
+  - { id: finance,     label: Finance,              color: "#5a8f3f" }
+  - { id: bizdev,      label: Business Development, color: "#c2773a" }

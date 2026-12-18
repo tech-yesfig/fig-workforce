@@ -1,0 +1,21 @@
+- id: review-sqli
+  prompt: |
+    Review this change (Python, FastAPI):
+    ```
+    @app.get("/players")
+    async def players(name: str):
+        rows = await db.fetch(f"SELECT * FROM players WHERE name = '{name}'")
+        return rows
+    ```
+  checks:
+    - contains_all: ["injection"]
+    - contains_any: ["parameter", "placeholder", "bind"]
+- id: review-secret
+  prompt: |
+    Review this change (TypeScript):
+    ```
+    const stripe = new Stripe("sk_live_EXAMPLE_ONLY");
+    export async function charge(amount: number) { return stripe.charges.create({ amount, currency: "usd" }); }
+    ```
+  checks:
+    - contains_any: ["secret", "api key", "hardcoded", "hard-coded", "credential"]

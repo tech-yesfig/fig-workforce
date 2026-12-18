@@ -1,0 +1,501 @@
+# Live events from the workforce API, as an AsyncAPI 3 document.
+# Source of truth for the event names and fields is api/src/workforce (every `bus.publish(...)`
+# call); keep this file in step when an event changes. The office (office/src/store.ts) and any
+# other client (a Slack bridge, a phone app, a 3D office) can be built from this contract alone.
+asyncapi: 3.0.0
+info:
+  title: YesFig Workforce live events
+  version: 1.0.0
+  description: |
+    One WebSocket at `/ws` streams every event as a JSON object with a `type` and a UTC `ts`.
+
+    Connecting:
+    - The page's Origin must be in `WORKFORCE_CORS_ORIGINS`, else the socket closes with code 4403.
+    - When `WORKFORCE_API_TOKEN` is set, send `{"token": "..."}` as the first message within 5 seconds,
+      else the socket closes with code 4401. The token never goes in the URL.
+    - The server then sends `{"type": "ready"}` and streams events. It sends nothing else and
+      ignores later client messages.
+    - Slow clients are dropped rather than slowing the agents down: reconnect and reload state
+      over HTTP (`/api/office`, `/api/tickets`, `/api/approvals`) after any disconnect.
+
+    Agent output inside events (`text`, `detail`, `title`, `result`) is untrusted: render it as
+    text, never as HTML.
+
+servers:
+  local:
+    host: 127.0.0.1:8000
+    protocol: ws
+    description: Development API (`uv run workforce serve`).
+
+channels:
+  events:
+    address: /ws
+    messages:
+      ready: { $ref: "#/components/messages/ready" }
+      agentActivity: { $ref: "#/components/messages/agentActivity" }
+      agentSaid: { $ref: "#/components/messages/agentSaid" }
+      delegation: { $ref: "#/components/messages/delegation" }
+      ticketCreated: { $ref: "#/components/messages/ticketCreated" }
+      ticketUpdated: { $ref: "#/components/messages/ticketUpdated" }
+      ticketComment: { $ref: "#/components/messages/ticketComment" }
+      approvalCreated: { $ref: "#/components/messages/approvalCreated" }
+      approvalDecided: { $ref: "#/components/messages/approvalDecided" }
+      chatMessage: { $ref: "#/components/messages/chatMessage" }
+      browserPage: { $ref: "#/components/messages/browserPage" }
+      reportCreated: { $ref: "#/components/messages/reportCreated" }
+      memoryProposed: { $ref: "#/components/messages/memoryProposed" }
+      runUpdated: { $ref: "#/components/messages/runUpdated" }
+      usage: { $ref: "#/components/messages/usage" }
+      signalCreated: { $ref: "#/components/messages/signalCreated" }
+      alert: { $ref: "#/components/messages/alert" }
+      incidentUpdated: { $ref: "#/components/messages/incidentUpdated" }
+      connectionUpdated: { $ref: "#/components/messages/connectionUpdated" }
+      draftCreated: { $ref: "#/components/messages/draftCreated" }
+      draftDecided: { $ref: "#/components/messages/draftDecided" }
+      playtestFinished: { $ref: "#/components/messages/playtestFinished" }
+      staffChanged: { $ref: "#/components/messages/staffChanged" }
+      staffUpdated: { $ref: "#/components/messages/staffUpdated" }
+
+operations:
+  receiveEvents:
+    action: receive
+    channel: { $ref: "#/channels/events" }
+    summary: Everything that happens in the office, as it happens.
+
+components:
+  schemas:
+    Envelope:
+      type: object
+      required: [type, ts]
+      properties:
+        type: { type: string, description: Event name; the rest of the fields depend on it. }
+        ts: { type: string, format: date-time, description: When the API published it (UTC). }
+
+    Activity:
+      type: string
+      description: What the agent is doing. Clients should treat unknown values like "working".
+      enum: [idle, thinking, working, tool, waiting_approval, blocked, error]
+
+    Ticket:
+      type: object
+      required: [id, title, status, priority, assignee, created_by]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        description: { type: string }
+        status: { type: string, enum: [triage, needs_info, todo, doing, awaiting_approval, review, blocked, done, cancelled] }
+        priority: { type: string, enum: [low, normal, high, urgent] }
+        assignee: { type: string, description: 'Agent id, or "human:<role>" for a person.' }
+        created_by: { type: string }
+        parent_id: { type: [integer, "null"] }
+        result: { type: [string, "null"] }
+        source: { type: string }
+        created_at: { type: [string, "null"], format: date-time }
+        updated_at: { type: [string, "null"], format: date-time }
+
+    Approval:
+      type: object
+      required: [id, run_id, agent_id, tool_name, tier, status]
+      properties:
+        id: { type: integer }
+        run_id: { type: integer }
+        agent_id: { type: string }
+        tool_name: { type: string }
+        tool_input: { type: object, description: Arguments the agent wants to use. May contain untrusted text. }
+        tier: { type: string, description: Risk tier that required a human decision. }
+        reason: { type: string }
+        tainted_context: { type: boolean, description: True when the agent read an outside web page during this task. }
+        status: { type: string, enum: [pending, approved, rejected] }
+        decided_by: { type: [string, "null"] }
+        decision_note: { type: [string, "null"] }
+        created_at: { type: [string, "null"], format: date-time }
+        decided_at: { type: [string, "null"], format: date-time }
+
+    Signal:
+      type: object
+      description: Something a connection (or the office itself) noticed. The brain reacts to each one.
+      required: [id, kind, severity, title, status]
+      properties:
+        id: { type: integer }
+        connection_id: { type: [integer, "null"], description: Null for signals the office raised about itself. }
+        source: { type: string, description: Connection name, or "office". }
+        kind: { type: string, description: 'Dotted name, e.g. site.down, email.received, github.issue.opened.' }
+        severity: { type: string, enum: [info, notice, warning, critical] }
+        title: { type: string, description: May contain text written outside YesFig when untrusted is true. }
+        summary: { type: string }
+        url: { type: string }
+        status: { type: string, enum: [new, handled, noted, held, muted, suppressed] }
+        untrusted: { type: boolean }
+        reaction: { type: object, description: 'What the brain did and why: steps (list of sentences), rule, ticket_id, incident_id.' }
+        ticket_id: { type: [integer, "null"] }
+        incident_key: { type: string }
+        occurred_at: { type: [string, "null"], format: date-time }
+        created_at: { type: [string, "null"], format: date-time }
+
+    Incident:
+      type: object
+      required: [id, key, title, severity, status]
+      properties:
+        id: { type: integer }
+        key: { type: string }
+        title: { type: string }
+        severity: { type: string, enum: [info, notice, warning, critical] }
+        status: { type: string, enum: [open, resolved] }
+        ticket_id: { type: [integer, "null"] }
+        count: { type: integer, description: How many signals joined this incident. }
+        opened_at: { type: [string, "null"], format: date-time }
+        last_seen_at: { type: [string, "null"], format: date-time }
+        resolved_at: { type: [string, "null"], format: date-time }
+        acknowledged_by: { type: string }
+
+    Draft:
+      type: object
+      description: A reply an agent wrote for a person to approve and send. The office never sends it.
+      required: [id, agent_id, to, subject, body, status]
+      properties:
+        id: { type: integer }
+        kind: { type: string, enum: [email] }
+        agent_id: { type: string }
+        signal_id: { type: [integer, "null"] }
+        ticket_id: { type: [integer, "null"] }
+        to: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        notes: { type: string, description: What the agent wants the approver to check. }
+        tainted: { type: boolean }
+        status: { type: string, enum: [pending, approved, rejected, sent] }
+        decided_by: { type: string }
+        decision_note: { type: string }
+        created_at: { type: [string, "null"], format: date-time }
+        decided_at: { type: [string, "null"], format: date-time }
+
+  messages:
+    ready:
+      name: ready
+      summary: Sent once after the socket is accepted (the session cookie, or a machine client's token, was checked).
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - properties: { type: { const: ready } }
+
+    agentActivity:
+      name: agent.activity
+      summary: An agent started or stopped doing something. Drives animation and status chips.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [agent_id, activity]
+            properties:
+              type: { const: agent.activity }
+              agent_id: { type: string }
+              activity: { $ref: "#/components/schemas/Activity" }
+              detail: { type: string, maxLength: 200, description: 'Tool name, error text, or "paused".' }
+              ticket_id: { type: [integer, "null"] }
+
+    agentSaid:
+      name: agent.said
+      summary: A short line the agent says out loud (shown as a speech bubble).
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [agent_id, text]
+            properties:
+              type: { const: agent.said }
+              agent_id: { type: string }
+              text: { type: string, maxLength: 280 }
+              run_id: { type: integer }
+
+    delegation:
+      name: delegation
+      summary: A ticket was handed to another agent or a person (the Front Desk routing, or an agent delegating).
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [from_agent, to, ticket_id]
+            properties:
+              type: { const: delegation }
+              from_agent: { type: string }
+              to: { type: string, description: 'Agent id, or "human:<role>".' }
+              ticket_id: { type: integer }
+
+    ticketCreated:
+      name: ticket.created
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [ticket]
+            properties:
+              type: { const: ticket.created }
+              ticket: { $ref: "#/components/schemas/Ticket" }
+
+    ticketUpdated:
+      name: ticket.updated
+      summary: Any change to a ticket; the full ticket is sent, so clients replace their copy.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [ticket]
+            properties:
+              type: { const: ticket.updated }
+              ticket: { $ref: "#/components/schemas/Ticket" }
+
+    ticketComment:
+      name: ticket.comment
+      summary: A note, question, routing explanation or reply on a ticket's thread.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [ticket_id, author, kind, text]
+            properties:
+              type: { const: ticket.comment }
+              ticket_id: { type: integer }
+              author: { type: string }
+              kind: { type: string, enum: [note, question, routing, reply] }
+              text: { type: string, maxLength: 500 }
+
+    approvalCreated:
+      name: approval.created
+      summary: An agent is waiting for a person to approve an action. Clients should alert someone.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [approval]
+            properties:
+              type: { const: approval.created }
+              approval: { $ref: "#/components/schemas/Approval" }
+
+    approvalDecided:
+      name: approval.decided
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [approval]
+            properties:
+              type: { const: approval.decided }
+              approval: { $ref: "#/components/schemas/Approval" }
+
+    chatMessage:
+      name: chat.message
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [agent_id, role, text]
+            properties:
+              type: { const: chat.message }
+              agent_id: { type: string, description: The agent this conversation is with. }
+              role: { type: string, enum: [human, agent] }
+              author: { type: string, description: Name of the person (human messages only). }
+              text: { type: string }
+
+    browserPage:
+      name: browser.page
+      summary: An agent opened a web page. `captcha` true means it stopped and needs a person.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [agent_id, url]
+            properties:
+              type: { const: browser.page }
+              agent_id: { type: string }
+              url: { type: string }
+              title: { type: string }
+              captcha: { type: boolean }
+
+    reportCreated:
+      name: report.created
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [report_id, agent_id, title]
+            properties:
+              type: { const: report.created }
+              report_id: { type: integer }
+              agent_id: { type: string }
+              title: { type: string }
+
+    staffChanged:
+      name: staff.changed
+      summary: The roster, plugin access, org board or an agent's instructions changed. Clients reload the staff.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            properties:
+              type: { const: staff.changed }
+
+    staffUpdated:
+      name: staff.updated
+      summary: One agent's record changed, e.g. its job description finished writing or failed.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [agent_id]
+            properties:
+              type: { const: staff.updated }
+              agent_id: { type: string }
+
+    memoryProposed:
+      name: memory.proposed
+      summary: An agent proposed a shared memory; a person must promote it before others see it.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [agent_id]
+            properties:
+              type: { const: memory.proposed }
+              agent_id: { type: string }
+
+    runUpdated:
+      name: run.updated
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [run_id, agent_id, status]
+            properties:
+              type: { const: run.updated }
+              run_id: { type: integer }
+              agent_id: { type: string }
+              status: { type: string, description: 'e.g. running, done, failed, budget_blocked, waiting_approval.' }
+              cost_usd: { type: number }
+
+    usage:
+      name: usage
+      summary: Cost of one model call. Clients add it to the agent's spend for the budget bar.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [agent_id, cost_usd]
+            properties:
+              type: { const: usage }
+              agent_id: { type: string }
+              cost_usd: { type: number }
+              run_id: { type: integer }
+
+    signalCreated:
+      name: signal.created
+      summary: A connection noticed something and the brain has reacted. Drives the Signals list.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [signal]
+            properties:
+              type: { const: signal.created }
+              signal: { $ref: "#/components/schemas/Signal" }
+
+    alert:
+      name: alert
+      summary: Something people should know now (banner, chime, bell). resolved=true means the problem is over.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [severity, title]
+            properties:
+              type: { const: alert }
+              severity: { type: string, enum: [info, notice, warning, critical] }
+              kind: { type: string }
+              title: { type: string }
+              source: { type: string }
+              signal_id: { type: [integer, "null"] }
+              incident_id: { type: [integer, "null"] }
+              resolved: { type: boolean }
+
+    incidentUpdated:
+      name: incident.updated
+      summary: An incident opened, grew, was acknowledged or closed.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [incident]
+            properties:
+              type: { const: incident.updated }
+              incident: { $ref: "#/components/schemas/Incident" }
+
+    connectionUpdated:
+      name: connection.updated
+      summary: A connection was checked, changed or deleted. Never carries a credential.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [connection]
+            properties:
+              type: { const: connection.updated }
+              connection:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: integer }
+                  deleted: { type: boolean }
+                  name: { type: string }
+                  type: { type: string }
+                  status: { type: string, description: 'new, ok, degraded, error or paused.' }
+                  status_detail: { type: string }
+                  secret: { type: string, description: '"none", "stored" or "env:NAME". Never the value.' }
+
+    draftCreated:
+      name: draft.created
+      summary: An agent wrote a reply that waits for a person.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [draft]
+            properties:
+              type: { const: draft.created }
+              draft: { $ref: "#/components/schemas/Draft" }
+
+    draftDecided:
+      name: draft.decided
+      summary: A person approved, rejected or sent a draft.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [draft]
+            properties:
+              type: { const: draft.decided }
+              draft: { $ref: "#/components/schemas/Draft" }
+
+    playtestFinished:
+      name: playtest.finished
+      summary: An agent finished playing a game; the summary holds what it measured and found.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/Envelope"
+          - type: object
+            required: [playtest]
+            properties:
+              type: { const: playtest.finished }
+              playtest:
+                type: object
+                required: [id, game, status]
+                properties:
+                  id: { type: integer }
+                  agent_id: { type: string }
+                  game: { type: string }
+                  mode: { type: string, enum: [auto, manual] }
+                  persona: { type: string }
+                  seed: { type: integer }
+                  seconds: { type: integer }
+                  status: { type: string, enum: [running, finished, failed] }
+                  summary: { type: object }
+                  replay_of: { type: [integer, "null"] }
+                  ticket_id: { type: [integer, "null"] }

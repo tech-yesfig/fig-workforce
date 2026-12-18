@@ -1,0 +1,45 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd '/Users/jebdomingo/Documents/onlinejobs/yes_fig/fig-workforce/api' && WORKFORCE_FORCE_MODEL=demo WORKFORCE_DATABASE_URL='sqlite+aiosqlite:////Users/jebdomingo/Documents/onlinejobs/yes_fig/fig-workforce/data/demo.db' WORKFORCE_CORS_ORIGINS='[\"http://localhost:5180\",\"http://127.0.0.1:5180\"]' exec uv run workforce serve --port 8000"
+      ],
+      "port": 8000,
+      "autoPort": false
+    },
+    {
+      "name": "api-demo-8010",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd '/Users/jebdomingo/Documents/onlinejobs/yes_fig/fig-workforce/api' && WORKFORCE_FORCE_MODEL=demo WORKFORCE_AUTH_REQUIRED=false WORKFORCE_ADMIN_EMAIL= WORKFORCE_ADMIN_PASSWORD= WORKFORCE_DATABASE_URL='sqlite+aiosqlite:////private/tmp/claude-501/s/558230335248/scratchpad/hiring-demo.db' WORKFORCE_TRAINING_DIR='/private/tmp/claude-501/s/558230335248/scratchpad/training' WORKFORCE_CORS_ORIGINS='[\"http://localhost:5180\",\"http://127.0.0.1:5180\"]' exec uv run workforce serve --port 8010"
+      ],
+      "port": 8010,
+      "autoPort": false
+    },
+    {
+      "name": "office",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd '/Users/jebdomingo/Documents/onlinejobs/yes_fig/fig-workforce/office' && exec npx vite --port 5180 --strictPort"
+      ],
+      "port": 5180,
+      "autoPort": false
+    },
+    {
+      "name": "office-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd '/Users/jebdomingo/Documents/onlinejobs/yes_fig/fig-workforce/office' && WORKFORCE_API=http://127.0.0.1:8010 exec npx vite --port 5180 --strictPort --bypass-lock"
+      ],
+      "port": 5180,
+      "autoPort": false
+    }
+  ]
+}

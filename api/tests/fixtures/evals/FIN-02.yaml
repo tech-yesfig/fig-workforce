@@ -1,0 +1,15 @@
+- id: fin-duplicates
+  prompt: |
+    Categorise these expense lines and flag anything odd:
+    2026-12-01 Google Cloud 412.10
+    2026-12-01 Google Cloud 412.10
+    2026-12-02 Figma 45.00
+    2026-12-03 Unknown Vendor LLC 2,900.00
+  checks:
+    - contains_all: ["duplicate"]
+    - contains_any: ["unknown vendor", "unusual"]
+- id: fin-spend-check
+  prompt: Run the daily AI spend check.
+  checks:
+    - tool_called: get_workforce_stats
+    - tool_called: write_report
